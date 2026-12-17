@@ -10,6 +10,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from jwt.exceptions import InvalidTokenError
 
+from models import User
+
 load_dotenv()
 
 SECRET_KEY = os.environ["SECRET_KEY"]
@@ -39,6 +41,29 @@ def get_current_user(
         return user_id
     except InvalidTokenError:
         raise credentials_exception
+
+def get_current_student(
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "STUDENT":
+        raise HTTPException(
+            status_code=403,
+            detail="Student access required"
+        )
+
+    return current_user
+
+
+def get_admin_user(
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "ADMIN":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required"
+        )
+
+    return current_user
 
 def hash_password(password: str) -> str:
     return _password_hash.hash(password)

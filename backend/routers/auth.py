@@ -5,7 +5,7 @@ from logger_config import logger
 from fastapi import APIRouter, Depends, HTTPException
 from database import get_db
 from schemas import StudentCreate, LoginRequest, Token
-from models import Student
+from models import Student, User
 from sqlalchemy import select, insert
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -15,16 +15,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.post("/login", response_model=Token)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     try:
-        payload.email = payload.email.lower()
         user = db.scalar(
-            select(Student).where(Student.email == payload.email)
+            select(User).where(User.email == payload.email.lower())
         )
 
-        if not user or not verify_password(payload.password, user.password):
+        if not user or not verify_password(
+            payload.password,
+            user.password_hash
+        ):
             raise HTTPException(
                 status_code=401,
-                detail="Incorrect email or password",
-                headers={"WWW-Authenticate": "Bearer"},
+                detail="Incorrect email or password"
             )
 
         return Token(
@@ -44,7 +45,53 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/register")
-async def create_student(student: StudentCreate, db: Session = Depends(get_db)):
+def register_student(
+    student: StudentCreate,
+    db: Session = Depends(get_db)
+):
+    try:
+        email = student.email.lower()
+
+        existing_user = db.scalar(
+            select(User).where(User.email == email)
+        )
+
+        if existing_user:
+            raise HTTPException(
+                status_code=409,
+                detail="Email already registered"
+            )
+
+        user = User(
+            email=email,
+            password_hash=hash_password(student.password),
+            role="STUDENT"
+        )
+
+        db.add(user)
+        db.flush()
+
+        new_student = Student(
+            user_id=user.id,
+            name=student.name,
+            standard=student.standard
+        )
+
+        db.add(new_student)
+        db.commit()
+
+        return {"message": "Student registered successfully"}
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        db.rollback()
+        logger.exception("Error occurred during registration")
+        raise HTTPException(
+            status_code=500,
+            detail="Error occurred during registration"
+        )
     try:
         student.email = student.email.lower()
         if db.scalar(select(Student).where(Student.email == student.email)):

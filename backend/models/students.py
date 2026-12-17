@@ -8,8 +8,6 @@ class Student(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column()
-    password: Mapped[str] = mapped_column()
     standard: Mapped[int] = mapped_column()
-    email: Mapped[str] = mapped_column(unique=True)
 
     subjects : Mapped[list["Student_Subjects"]] = relationship("Student_Subjects", back_populates="student")
