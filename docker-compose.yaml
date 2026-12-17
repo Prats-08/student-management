@@ -1,0 +1,40 @@
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: student-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite:////app/data/studentManagement.db
+    volumes:
+      - ./backend/studentManagement.db:/app/data/studentManagement.db
+    networks:
+      - student-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: student-frontend
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://backend:8000
+    depends_on:
+      - backend
+    networks:
+      - student-network
+    restart: unless-stopped
+
+volumes:
+  student_data:
+
+networks:
+  student-network:
+    driver: bridge

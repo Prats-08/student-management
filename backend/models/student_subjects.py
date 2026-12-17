@@ -7,7 +7,7 @@ class Student_Subjects(Base):
     __tablename__ = "Student_Subjects"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    student_id: Mapped[int] = mapped_column(ForeignKey("Student.id"))
+    student_id: Mapped[int] = mapped_column(ForeignKey("Student.id", ondelete="CASCADE"))
     subject_id: Mapped[int] = mapped_column(ForeignKey("Subject.id"))
 
     student = relationship("Student", back_populates="subjects")

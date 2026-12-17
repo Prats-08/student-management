@@ -4,33 +4,45 @@ from security import verify_password, create_access_token, hash_password
 from logger_config import logger
 from fastapi import APIRouter, Depends, HTTPException
 from database import get_db
-from schemas import StudentCreate, LoginRequest, Token
+from schemas import StudentCreate, LoginRequest, LoginResponse, MessageResponse
+from enums import UserRole
 from models import Student, User
 from sqlalchemy import select, insert
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-
-
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=LoginResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     try:
         user = db.scalar(
             select(User).where(User.email == payload.email.lower())
         )
-
-        if not user or not verify_password(
-            payload.password,
-            user.password_hash
-        ):
+        if not user or not verify_password(payload.password, user.password):
             raise HTTPException(
                 status_code=401,
                 detail="Incorrect email or password"
             )
 
-        return Token(
-            access_token=create_access_token(user.id),
-            student_id=user.id
+        student_id = None
+
+        if user.role == UserRole.USER:
+            student = db.scalar(
+                select(Student).where(Student.user_id == user.id)
+            )
+
+            if not student:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Student profile not found"
+                )
+
+            student_id = student.id
+
+        return LoginResponse(
+            access_token=create_access_token(user_id=user.id),
+            user_id=user.id,
+            student_id=student_id,
+            user_role=user.role
         )
 
     except HTTPException:
@@ -43,8 +55,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Error occurred during login"
         )
 
-
-@router.post("/register")
+@router.post("/register", response_model=MessageResponse)
 def register_student(
     student: StudentCreate,
     db: Session = Depends(get_db)
@@ -64,8 +75,8 @@ def register_student(
 
         user = User(
             email=email,
-            password_hash=hash_password(student.password),
-            role="STUDENT"
+            password=hash_password(student.password),
+            role=UserRole.USER
         )
 
         db.add(user)
@@ -80,28 +91,17 @@ def register_student(
         db.add(new_student)
         db.commit()
 
-        return {"message": "Student registered successfully"}
+        return MessageResponse(
+            message="Student registered successfully"
+        )
 
     except HTTPException:
         raise
 
     except Exception as e:
         db.rollback()
-        logger.exception("Error occurred during registration")
+        logger.exception(f"Error occurred during registration: {e}")
         raise HTTPException(
             status_code=500,
             detail="Error occurred during registration"
         )
-    try:
-        student.email = student.email.lower()
-        if db.scalar(select(Student).where(Student.email == student.email)):
-            raise HTTPException(status_code=409, detail="Email already registered")
-        student.password = hash_password(student.password)
-        stmt = insert(Student).values(**student.model_dump())
-        db.execute(stmt)
-        db.commit()
-        pass
-    except Exception as e:
-        logger.exception(f"Error occurred while creating student: {e}")
-        raise HTTPException(status_code=500, detail="Error occurred while creating student")
-    return {"message": "Student created", "student": student}

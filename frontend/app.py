@@ -55,7 +55,6 @@ def logout():
 def edit_details_dialog():
     with st.form("edit_details_form", border=False):
         name = st.text_input("Name", value=st.session_state.user_name or "")
-        email = st.text_input("Email", value=st.session_state.user_email or "")
         standard = st.number_input(
             "Standard",
             min_value=1,
@@ -67,19 +66,15 @@ def edit_details_dialog():
     if not submitted:
         return
 
-    name, email = name.strip(), email.strip()
-    if not name or not email:
-        st.error("Name and email are required")
-    elif email.count("@") != 1 or "." not in email.split("@")[1]:
-        st.error("Invalid email format")
+    name = name.strip()
+    if not name:
+        st.error("Name is required")
     else:
-        # Keys must match the fields of the StudentUpdate schema
         current = {
             "name": st.session_state.user_name,
-            "email": st.session_state.user_email,
             "standard": st.session_state.user_standard,
         }
-        edited = {"name": name, "email": email, "standard": standard}
+        edited = {"name": name, "standard": standard}
         changes = {k: v for k, v in edited.items() if v != current[k]}
 
         if not changes:
@@ -87,13 +82,13 @@ def edit_details_dialog():
             return
 
         response = requests.patch(
-            f"{API_URL}/students/update/{st.session_state.user_id}",
+            f"{API_URL}/students/update/{st.session_state.student_id}",
             json=changes,
             headers=auth_headers(),
         )
         if response.status_code == 200:
             # Drop the cached profile so it is re-read from the database
-            for key in ("user_name", "user_email", "user_standard"):
+            for key in ("user_name", "user_standard"):
                 del st.session_state[key]
             st.session_state.flash = "Details updated"
             st.rerun()
@@ -114,7 +109,7 @@ def add_subject_dialog():
     # Name -> ID, skipping already assigned subjects
     subject_options = {
         s["name"]: s["id"]
-        for s in response.json().get("data", [])
+        for s in response.json()
         if s["id"] not in existing_subject_ids
     }
 
@@ -130,7 +125,7 @@ def add_subject_dialog():
             subject_id = subject_options[selected_subject]
             response = requests.post(
                 f"{API_URL}/subjects",
-                json={"student_id": st.session_state.user_id, "subject_id": [subject_id]},
+                json={"student_id": st.session_state.student_id, "subject_id": subject_id},
                 headers=auth_headers(),
             )
             if response.status_code == 200:
@@ -143,12 +138,26 @@ def add_subject_dialog():
                 st.rerun()
             else:
                 st.error(error_detail(response, "Failed to add subject"))
+@st.dialog("Delete Student")
+def delete_student_dialog(student):
+    st.text(f"Delete {student['student_name']} ({student['student_email']})?")
+    st.caption("This cannot be undone.")
 
+    if st.button("Yes, delete", type="primary", use_container_width=True):
+        # Change this path to match your backend
+        response = requests.delete(
+            f"{API_URL}/students/{student['student_id']}", headers=auth_headers()
+        )
+        if response.status_code in (200, 204):
+            st.session_state.flash = f"{student['student_name']} deleted"
+            st.rerun()
+        else:
+            st.error(error_detail(response, "Failed to delete student"))
 
 def show_details():
     if any(k not in st.session_state for k in ("user_name", "user_email", "user_standard")):
         response = requests.get(
-            f"{API_URL}/students/{st.session_state.user_id}", headers=auth_headers()
+            f"{API_URL}/students/{st.session_state.student_id}", headers=auth_headers()
         )
 
         if response.status_code != 200:
@@ -229,6 +238,121 @@ def show_details():
                 else:
                     st.error(error_detail(response, "Failed to remove subject"))
 
+@st.dialog("Add Subject")
+def create_subject_dialog(subjects):
+    with st.form("create_subject_form", border=False):
+        name = st.text_input("Subject name")
+        submitted = st.form_submit_button("Add Subject", type="primary", use_container_width=True)
+
+    if not submitted:
+        return
+
+    name = name.strip()
+    if not name:
+        st.error("Subject name is required")
+    elif any(s["name"].lower() == name.lower() for s in subjects):
+        st.error("This subject already exists")
+    else:
+        response = requests.post(
+            f"{API_URL}/add-subjects",
+            json={"name": name},
+            headers=auth_headers(),
+        )
+        if response.status_code in (200, 201):
+            st.session_state.flash = f"{name} added"
+            st.rerun()
+        else:
+            st.error(error_detail(response, "Failed to add subject"))
+
+def show_admin_dashboard():
+    title_col, logout_col = st.columns([4, 1], vertical_alignment="center")
+    title_col.subheader("🛠️ Admin Dashboard")
+    logout_col.button(
+        "Log out", icon=":material/logout:", on_click=logout, use_container_width=True
+    )
+
+    if "flash" in st.session_state:
+        st.toast(st.session_state.pop("flash"), icon="✅")
+
+    # Change this path to match your backend
+    response = requests.get(f"{API_URL}/students", headers=auth_headers())
+    if response.status_code != 200:
+        st.error(error_detail(response, "Failed to fetch students"))
+        return
+
+    # Accepts a plain list or {"data": [...]}
+    students = response.json()
+    if isinstance(students, dict):
+        students = students.get("data", [])
+
+    subjects_response = requests.get(f"{API_URL}/subjects", headers=auth_headers())
+    subjects_loaded = subjects_response.status_code == 200
+    subjects = subjects_response.json() if subjects_loaded else []
+    total_subjects = len(subjects) if subjects_loaded else "N/A"
+
+    col1, col2 = st.columns(2)
+    col1.metric("Total students", len(students), border=True)
+    col2.metric("Total subjects", total_subjects, border=True)
+
+    students_tab, subjects_tab = st.tabs(["Students", "Subjects"])
+
+    with students_tab:
+        show_students_tab(students)
+
+    with subjects_tab:
+        show_subjects_tab(subjects, subjects_loaded)
+
+
+def show_subjects_tab(subjects, subjects_loaded):
+    head_col, add_col = st.columns([3, 1], vertical_alignment="bottom")
+    head_col.subheader("Subjects")
+    if add_col.button(
+        "Add Subject",
+        icon=":material/add:",
+        type="primary",
+        use_container_width=True,
+        disabled=not subjects_loaded,
+    ):
+        create_subject_dialog(subjects)
+
+    if not subjects_loaded:
+        st.error("Failed to fetch subjects.")
+    elif not subjects:
+        st.info("No subjects yet.")
+
+    for subject in subjects:
+        with st.container(border=True):
+            st.markdown(f"📘 &nbsp; **{subject['name']}**")
+
+
+def show_students_tab(students):
+    if not students:
+        st.info("No students found.")
+        return
+
+    widths = [2, 3, 1.2, 3, 0.8]
+    for column, title in zip(st.columns(widths), ["Name", "Email", "Standard", "Subjects", ""]):
+        column.caption(title)
+
+    for student in students:
+        with st.container(border=True):
+            name_col, email_col, standard_col, subjects_col, delete_col = st.columns(
+                widths, vertical_alignment="center"
+            )
+            name_col.markdown(f"**{student['student_name']}**")
+            email_col.write(student["student_email"])
+            standard_col.write(str(student["student_standard"]))
+            subjects_col.write(
+                ", ".join(s["subject_name"] for s in student["subjects"]) or "None"
+            )
+            if delete_col.button(
+                "",
+                icon=":material/delete:",
+                key=f"delete_student_{student['student_id']}",
+                help=f"Delete {student['student_name']}",
+            ):
+                delete_student_dialog(student)
+
 
 def show_auth():
     st.markdown(
@@ -259,7 +383,8 @@ def show_auth():
             )
             if response.status_code == 200:
                 st.session_state.token = response.json().get("access_token")
-                st.session_state.user_id = response.json().get("student_id")
+                st.session_state.student_id = response.json().get("student_id")
+                st.session_state.admin = response.json().get("user_role") == "admin"
                 st.session_state.logged_in = True
                 st.rerun()
             else:
@@ -300,6 +425,9 @@ def show_auth():
 
 
 if st.session_state.get("logged_in"):
-    show_details()
+    if (st.session_state.get("admin")):
+        show_admin_dashboard()
+    else:
+        show_details()
 else:
     show_auth()

@@ -9,7 +9,6 @@ class User(Base):
     __tablename__ = "User"
 
     id : Mapped[int] = mapped_column(primary_key=True)
-    user_id : Mapped[int] = mapped_column(ForeignKey(Student.id))
     password: Mapped[str] = mapped_column() 
     role: Mapped[UserRole] = mapped_column(
         SQLAlchemyEnum(UserRole),
@@ -17,3 +16,4 @@ class User(Base):
         nullable=False
     )    
     email: Mapped[str] = mapped_column(unique=True)
+    student = relationship("Student", back_populates="user")
