@@ -59,7 +59,7 @@ def get_students(db: Session = Depends(get_db), current_user: User = Depends(get
         )
 
 @app.get("/subjects")
-async def get_subjects(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_subjects(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
         stmt = select(Subject)
         subjects = db.scalars(stmt).all()
@@ -69,7 +69,7 @@ async def get_subjects(db: Session = Depends(get_db), current_user: User = Depen
     return subjects
 
 @app.get("/students/{student_id}", response_model=StudentResponse)
-async def get_student(student_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_student(student_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     stmt = (
         select(Student)
         .options(
@@ -106,7 +106,7 @@ async def get_student(student_id: int, db: Session = Depends(get_db), current_us
         raise HTTPException(status_code=500, detail="Error occurred while fetching student")
 
 @app.post("/subjects")
-async def assign_subject_to_student(data: StudentSubject, db: Session = Depends(get_db),current_user: User = Depends(get_current_user)):
+def assign_subject_to_student(data: StudentSubject, db: Session = Depends(get_db),current_user: User = Depends(get_current_user)):
     try:
         student = db.get(Student, data.student_id)
         if not student:
@@ -148,7 +148,7 @@ async def assign_subject_to_student(data: StudentSubject, db: Session = Depends(
         )
 
 @app.patch("/students/update/{student_id}")
-async def update_student_detail(
+def update_student_detail(
     student_id: int,
     data: StudentUpdate,
     db: Session = Depends(get_db),
@@ -234,7 +234,7 @@ def delete_student(
         )
 
 @app.delete("/subjects/{mapping_id}")
-async def remove_subject_from_student(mapping_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def remove_subject_from_student(mapping_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
         mapping = db.get(Student_Subjects, mapping_id)
         if not mapping:
@@ -255,7 +255,7 @@ async def remove_subject_from_student(mapping_id: int, db: Session = Depends(get
         )
 
 @app.post("/add-subjects")
-async def add_subjects(subject : SubjectBase, db:Session = Depends(get_db), current_user : User = Depends(get_admin_user)):
+def add_subjects(subject : SubjectBase, db:Session = Depends(get_db), current_user : User = Depends(get_admin_user)):
     try:
         stmt = select(Subject).where(Subject.name==subject.subject_name)
         already_added = db.scalar(stmt)
